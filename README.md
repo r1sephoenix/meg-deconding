@@ -1,90 +1,50 @@
-# MEG Decoding
+# Speech context and retrieval from MEG
 
-Проект с тремя пайплайнами для декодирования речи/лексики из MEG.
+Does the preceding phrase help predict the MEG response to an unfolding word? How much does neighbouring speech help a decoder select the correct audio excerpt from a fixed bank?
 
-## Пайплайны
-- `baseline`: Ridge-регрессия `MEG -> mel spectrogram`
-- `train-megformer`: MEGFormer-like contrastive pipeline (`MEG embedding -> wav2vec2 embedding`)
-- `train-word-decoder`: sentence-level lexical decoder
+![Context effects and fixed-bank retrieval accuracy](docs/results.svg)
 
-## Установка
-```bash
-uv sync --extra deep
-```
+## What the study found
 
-## 1) Baseline
+| Analysis | Result |
+| --- | --- |
+| **Context while a word unfolds** | On 3,510 phonemes from four recordings, the actual phrase predicted MEG better than timing-matched alternatives after controlling for whole-word predictability. The gains were **+0.00070 pp** with Qwen3-4B-Base and **+0.00079 pp** with Qwen3-8B-Base. |
+| **Audio retrieval at annotated word onsets** | At 3 s, the modified model reached **59.87% word-form Top-1** and **58.40% exact-clip Top-1**. At 30 s, word-form Top-1 reached **99.46%** and fell to **18.88%** when the neighbouring MEG windows were displaced. |
+| **Calibration for a new listener** | Across seven held-out listeners, one minute of synchronised MEG and audio from another recording raised 9-s word-form Top-1 from **59.56% to 68.81%**. |
 
-Manifest (`CSV`):
-- `meg_path`
-- `audio_path`
-- `start_s`
-- `end_s`
+Retrieval uses audio candidates from the test recording and known word onsets. The 30-s span can include up to 16 s of speech after the target begins. The context comparison uses identical phoneme events and tests on each recording in turn.
+
+## Quick start
+
+Install with Python 3.12 or later. The aggregate results and workspace checks run with the standard library.
 
 ```bash
-uv run python scripts/prepare_baseline_data.py \
-  --audio-dir "" \
-  --meg-dir "" \
-  --manifest-output "" \
-  --strict
+git clone https://github.com/r1sephoenix/meg-deconding.git
+cd meg-deconding
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+meg-decode results
+meg-decode results --format json
 ```
 
-Ручные шаги (если нужно запускать по отдельности):
-```bash
-uv run python scripts/fetch_drive_meg.py \
-  --output-dir "artifacts/raw_meg" \
-  --strict
+## Run the analyses
 
-uv run python scripts/build_manifest.py \
-  --meg-dir "artifacts/raw_meg" \
-  --audio-dir ""
-  --output "artifacts/manifest.csv"
-
-uv run meg-decode baseline --config "configs/baseline.yaml"
-```
-
-## 2) MEGFormer (contrastive)
+Install the analysis dependencies with `python -m pip install '.[analysis]'`. Point the CLI at a [prepared study workspace](docs/workspace.md).
 
 ```bash
-uv run meg-decode train-megformer --config "configs/deep/megformer.yaml"
+meg-decode check encoding --workspace ./study-workspace --whole-word-control
+meg-decode encoding --workspace ./study-workspace --model both --whole-word-control
+meg-decode retrieval --workspace ./study-workspace --stories hedgehog wombat 2mothers
+meg-decode transfer --workspace ./study-workspace --stories hedgehog wombat 2mothers
 ```
 
-## 3) Word Decoder 
+| Command | Purpose |
+| --- | --- |
+| `results` | View aggregate tables or export them as JSON. |
+| `check` | List missing inputs for encoding, retrieval, or listener calibration. |
+| `encoding` | Refit phoneme response models with genuine and matched phrases. The whole-word control is optional. |
+| `retrieval` | Rerun fixed-bank retrieval with the control that displaces neighbouring MEG windows. |
+| `transfer` | Evaluate held-out listeners with synchronised calibration, MEG-only calibration, and displaced-audio controls. |
 
-Реализовано в пайплайне:
-- окно 3 сек от onset слова
-- baseline correction по первым 0.5 сек
-- sentence-level контекстный энкодер
-- target embeddings из среднего слоя `t5-large`
-- D-SigLIP лосс с дедупликацией повторов слов в батче
-- deterministic split 80/10/10 по `sentence_key`
-- метрика `balanced recall@10` на top-`vocab_eval_size` слов (по умолчанию 250)
-
-### Формат word manifest
-Обязательные колонки:
-- `meg_path`
-- `word`
-- `start_s`
-- `end_s`
-- `sentence_id`
-- `subject_id`
-
-Опционально:
-- `sentence_text` (используется как стабильный ключ для split)
-- `word_index` (если нет, проставится автоматически)
-
-Подготовка:
-```bash
-uv run python scripts/build_word_manifest.py \
-  --input "PATH/TO/RAW_WORD_EVENTS.tsv" \
-  --output "artifacts/word_manifest.csv"
-```
-
-Обучение:
-```bash
-uv run meg-decode train-word-decoder --config "configs/deep/word_decoder.yaml"
-```
-
-## Проверка
-```bash
-uv run python -m compileall src scripts
-```
+The [workspace guide](docs/workspace.md) lists input files, devices, and where results are written. The [analysis notes](docs/analysis.md) describe the comparisons and interpretation.

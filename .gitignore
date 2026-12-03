@@ -8,3 +8,12 @@ dist/
 artifacts/
 .DS_Store
 .idea/
+study-workspace/
+*.fif
+*.fif.gz
+*.wav
+*.npy
+*.npz
+*.pt
+*.pth
+*.safetensors
